@@ -5,7 +5,7 @@ from functools import partial
 from typing import Optional
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QActionGroup, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication,
     QLabel,
@@ -22,6 +22,15 @@ from app.model import QuotaSnapshot, WindowType, window_label
 from app.providers import providers_config_error
 from app.service import QuotaService
 from app.ui.card import WINDOW_ORDER, AccountCard
+
+# 刷新间隔菜单五档（秒, 文案）；勾选态仅在生效值恰好等于档位值时标记
+REFRESH_PRESETS = [
+    (30, "30 秒"),
+    (60, "1 分钟"),
+    (120, "2 分钟"),
+    (300, "5 分钟"),
+    (600, "10 分钟"),
+]
 
 QSS = """
 #rootPanel {
@@ -132,11 +141,14 @@ class MainWindow(QWidget):
             self.move(int(window_pos["x"]), int(window_pos["y"]))
 
         self._timer = QTimer(self)
-        self._timer.setInterval(max(5, int(self.config.get("refresh_seconds", 60))) * 1000)
+        self._timer.setInterval(self._refresh_seconds() * 1000)
         self._timer.timeout.connect(self.refresh)
         self._timer.start()
 
     # ---------- 窗口形态 ----------
+
+    def _refresh_seconds(self) -> int:
+        return max(5, int(self._effective_setting("refresh_seconds", 60)))
 
     def _effective_setting(self, key: str, default):
         """运行时状态（state.json）优先于用户配置（config.jsonc）。"""
@@ -173,6 +185,16 @@ class MainWindow(QWidget):
         menu = QMenu(self)
 
         refresh_action = menu.addAction("立即刷新")
+
+        interval_menu = menu.addMenu("刷新间隔")
+        preset_group = QActionGroup(interval_menu)
+        current_seconds = self._refresh_seconds()
+        for seconds, text in REFRESH_PRESETS:
+            preset = preset_group.addAction(text)
+            preset.setCheckable(True)
+            preset.setChecked(seconds == current_seconds)
+            preset.triggered.connect(partial(self._set_refresh_seconds, seconds))
+            interval_menu.addAction(preset)
 
         opacity_menu = menu.addMenu("不透明度")
         slider = QSlider(Qt.Horizontal)
@@ -254,6 +276,12 @@ class MainWindow(QWidget):
         opacity = max(0.3, min(1.0, value / 100.0))
         self.setWindowOpacity(opacity)
         self.state["opacity"] = opacity
+        save_state(self.state_path, self.state)
+
+    def _set_refresh_seconds(self, seconds: int) -> None:
+        # 活动定时器改间隔会重置倒计时：选中后下一轮最迟在一个新间隔后发生
+        self._timer.setInterval(max(5, seconds) * 1000)
+        self.state["refresh_seconds"] = max(5, seconds)
         save_state(self.state_path, self.state)
 
     def _toggle_on_top(self, checked: bool) -> None:

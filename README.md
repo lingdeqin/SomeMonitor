@@ -143,6 +143,7 @@ python -m PyInstaller --noconfirm --onefile --windowed --name SomeMonitor --hidd
 - **单行窗口行**：每个额度窗口一行显示 `[类型名][进度条][百分比][已用/总量][重置倒计时]`；`card_width` 与 `row_layout` 各段宽度可在 config 调整，进度条占据剩余空间。
 - **余额行独立宽度**：DeepSeek 等按量付费卡片的余额信息在**一行内**依次显示今日已用、余额（赠送余额 > 0 时金额显示为「¥充值 + ¥赠送」，否则仅「¥总额」），宽度用 `balance_row_layout` 单独配置（默认 `{"name_width": 52}` 与 `row_layout.name_width` 一致）：`name_width` 为两段名称默认宽，可用 `spent_name_width`/`balance_name_width` 按段覆盖，数值宽用 `value_width`（统一）或 `<段>_value_width`（按段优先）设置后定宽右对齐、未设置自适应；与窗口行互不影响。
 - **重置倒计时**：重置段显示相对时间——不足 1 天为「xx小时xx分后重置」（不足 1 小时为「xx分后重置」，不足 1 分钟为「即将重置」），满 1 天为「xx天xx小时后重置」；随自动刷新更新（精度约一个刷新周期）。
+- **刷新间隔**：右键菜单「刷新间隔」提供 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 / 10 分钟五档，选中**即时生效**（无需重启）并保存到 `state.json`；未在菜单选过时按 `config.jsonc` 的 `refresh_seconds`（默认 60 秒）执行，生效值不在五档内时菜单不勾选任何档。注意：菜单选过之后 `state.json` 优先于配置文件——之后改 `refresh_seconds` 不生效，删掉 `state.json` 中的 `refresh_seconds` 键即可恢复跟随配置。
 - **开机自启**：右键菜单「开机自启」开关（交互同「始终置顶」）——写入/移除当前用户注册表 Run 键（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，键名 `SomeMonitor`）。打包后注册 exe 路径；源码运行注册 `pythonw run.py` 命令。
 - **按类型隐藏窗口行**：主窗口右键菜单提供「隐藏5 小时 / 隐藏本周 / 隐藏本月」等**可勾选开关**（交互同「始终置顶」，仅列出当前数据中出现的窗口类型）；勾选后**所有卡片**隐藏该类型窗口行并存 `state.json`，取消勾选即恢复。
 - **系统托盘**：通知区域常驻圆点图标——绿（正常）/ 黄（剩余 ≤ `warn_percent`）/ 红（剩余 ≤ `danger_percent`）/ 灰（无数据）；悬停显示各卡片最紧剩余摘要；**左键点击**显示/隐藏悬浮窗；右键菜单含显示隐藏、立即刷新、退出。托盘不可用时自动跳过，悬浮窗不受影响。

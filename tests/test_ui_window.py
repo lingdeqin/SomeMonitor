@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QMenu
 
 from app.config import load_state
 from app.model import QuotaSnapshot
@@ -97,6 +97,74 @@ def test_on_top_toggle_persists_to_state(qapp, tmp_path):
     window._toggle_on_top(True)
     assert window.windowFlags() & Qt.WindowStaysOnTopHint
     assert load_state(state_path)["always_on_top"] is True
+
+
+def test_refresh_interval_defaults_and_precedence(qapp, tmp_path):
+    # state 无键 -> 取 config；config 缺省 -> 60
+    window = _make_window(tmp_path, config={})
+    assert window._timer.interval() == 60_000
+    window = _make_window(tmp_path, config={"refresh_seconds": 120})
+    assert window._timer.interval() == 120_000
+    # state 有键 -> 压过 config
+    window = _make_window(
+        tmp_path, config={"refresh_seconds": 120}, state={"refresh_seconds": 30}
+    )
+    assert window._timer.interval() == 30_000
+
+
+def test_refresh_interval_clamped_to_minimum_5s(qapp, tmp_path):
+    window = _make_window(tmp_path, config={"refresh_seconds": 3})
+    assert window._timer.interval() == 5_000
+
+
+def _interval_menu(window):
+    # 经 menu.actions() 的 a.menu() 取子菜单时，QAction 包装被 GC 会连带销毁
+    # 子菜单 C++ 对象（PySide6 归属陷阱）；findChildren 拿到的是纯观察包装，稳定
+    menu, _, _ = window._build_menu()
+    submenu = next(m for m in menu.findChildren(QMenu) if m.title() == "刷新间隔")
+    return menu, submenu
+
+
+def test_refresh_interval_menu_presets_and_check_state(qapp, tmp_path):
+    from app.ui.window import REFRESH_PRESETS
+
+    window = _make_window(tmp_path, config={})
+    menu, submenu = _interval_menu(window)
+    # 五档文案齐全、位于「立即刷新」之后
+    assert [a.text() for a in submenu.actions()] == [text for _, text in REFRESH_PRESETS]
+    top_texts = [a.text() for a in menu.actions()]
+    assert top_texts.index("立即刷新") + 1 == top_texts.index("刷新间隔")
+    # 生效 60 -> 仅「1 分钟」勾选
+    assert [a.text() for a in submenu.actions() if a.isChecked()] == ["1 分钟"]
+    menu.deleteLater()
+
+    # 生效值非五档（90）-> 全不勾选
+    window2 = _make_window(tmp_path, config={"refresh_seconds": 90})
+    menu2, submenu2 = _interval_menu(window2)
+    assert not any(a.isChecked() for a in submenu2.actions())
+    menu2.deleteLater()
+
+
+def test_refresh_interval_selection_applies_and_persists(qapp, tmp_path):
+    state_path = tmp_path / "state.json"
+    window = _make_window(tmp_path, config={})
+    window._set_refresh_seconds(300)
+    assert window._timer.interval() == 300_000
+    assert load_state(state_path)["refresh_seconds"] == 300
+    assert window._timer.isActive()  # 改间隔不停止自动刷新
+
+    # 重启读取路径（复用 1.1 生效链）：新窗口从 state 恢复间隔并勾选「5 分钟」
+    restarted = _make_window(tmp_path, config={}, state=load_state(state_path))
+    assert restarted._timer.interval() == 300_000
+    menu, submenu = _interval_menu(restarted)
+    assert [a.text() for a in submenu.actions() if a.isChecked()] == ["5 分钟"]
+    menu.deleteLater()
+
+    # 菜单选中后 state 压过 config
+    overridden = _make_window(
+        tmp_path, config={"refresh_seconds": 600}, state={"refresh_seconds": 300}
+    )
+    assert overridden._timer.interval() == 300_000
 
 
 def test_menu_contains_chinese_actions(qapp, tmp_path):
